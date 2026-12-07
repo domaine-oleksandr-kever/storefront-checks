@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.tgz
+results/
+test-results/
+.storefront-checks/
+.auth/
+*.auth.json

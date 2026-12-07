@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "storefront-checks.config.json",
+  "description": "Configuration of storefront-checks. Run `npx storefront-checks config` to print the effective values.",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "crawlerSignature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inputEnv",
+        "signatureEnv"
+      ],
+      "description": "Shopify crawler signature: the NAMES of two environment variables holding its values. The values never go in the config. Default: off (unsigned).",
+      "properties": {
+        "inputEnv": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "Name of the env var holding the Signature-Input value (the long one, with expires=)."
+        },
+        "signatureEnv": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "Name of the env var holding the Signature value (the short one, label=:\u2026:)."
+        },
+        "expires": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Expiry date (YYYY-MM-DD, UTC), used only when the Signature-Input value has no readable expires parameter."
+        },
+        "transport": {
+          "enum": [
+            "refetch",
+            "browser"
+          ],
+          "default": "refetch",
+          "description": "How signed requests are sent: \"refetch\" (the HTTP client re-sends store requests with the headers) or \"browser\" (experimental, diagnostic only). The env var STOREFRONT_SIGNATURE_TRANSPORT overrides it."
+        }
+      }
+    }
+  },
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Path or URL of this schema, for editor hints. Ignored by the runner."
+    },
+    "store": {
+      "type": "string",
+      "description": "Store domain, e.g. example-store.myshopify.com. Required (here or in each target). The env var STORE_DOMAIN overrides it when no targets are defined."
+    },
+    "themeId": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "pattern": "^\\d+$",
+      "description": "Numeric id of the repository's theme under test. Required. The env var THEME_ID overrides it when no targets are defined; on a local run, a QA engineer's choice saved with `storefront-checks theme --set` overrides it too."
+    },
+    "passwordEnv": {
+      "type": "string",
+      "default": "STORE_PASSWORD",
+      "description": "Name of the env var that holds the storefront password (CI). Looked up after STORE_PASSWORD_<store handle>, in the environment first, then in .storefront-checks.env, which `password --set` writes. The password never goes in the config."
+    },
+    "crawlerSignature": {
+      "$ref": "#/$defs/crawlerSignature"
+    },
+    "targets": {
+      "type": "object",
+      "description": "Experimental: named stores in one project; pick one with --target <name>. Names hold letters, digits, - and _. Default: none.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "One named store; missing fields fall back to the top-level ones.",
+        "properties": {
+          "store": {
+            "type": "string",
+            "description": "Store domain of this target."
+          },
+          "themeId": {
+            "type": [
+              "string",
+              "integer"
+            ],
+            "description": "Theme under test for this target."
+          },
+          "passwordEnv": {
+            "type": "string",
+            "description": "Env var holding this target's storefront password."
+          },
+          "crawlerSignature": {
+            "$ref": "#/$defs/crawlerSignature"
+          }
+        }
+      }
+    },
+    "features": {
+      "type": "string",
+      "default": "checks/features",
+      "description": "Folder of the .feature files, relative to the project root."
+    },
+    "elements": {
+      "type": "string",
+      "default": "checks/elements.json",
+      "description": "The element map, relative to the project root."
+    },
+    "profile": {
+      "type": "string",
+      "default": "checks/store-profile.md",
+      "description": "The store profile; @known-limitation:<id> needs an entry in it."
+    },
+    "outputDir": {
+      "type": "string",
+      "default": ".storefront-checks",
+      "description": "Where results, generated tests and the session go. run --out and STOREFRONT_CHECKS_OUT replace it for one run."
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Which checks run.",
+      "properties": {
+        "functional": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run the Gherkin scenarios."
+        },
+        "accessibility": {
+          "description": "One axe scan (WCAG 2.1 A and AA) per page. false or absent: off.",
+          "default": false,
+          "oneOf": [
+            {
+              "const": false
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "pages": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "default": [
+                    "home"
+                  ],
+                  "description": "Page names from the element map to scan."
+                },
+                "failOn": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "critical",
+                      "serious",
+                      "moderate",
+                      "minor"
+                    ]
+                  },
+                  "default": [
+                    "critical"
+                  ],
+                  "description": "Impacts that fail the run (mode \"fail\" only)."
+                },
+                "mode": {
+                  "enum": [
+                    "fail",
+                    "report"
+                  ],
+                  "default": "fail",
+                  "description": "\"report\" lists violations in the summary and never fails the run."
+                }
+              }
+            }
+          ]
+        },
+        "visual": {
+          "type": "boolean",
+          "default": false,
+          "description": "Not implemented yet; switching it on prints a warning."
+        }
+      }
+    },
+    "cart": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Cart reading.",
+      "properties": {
+        "ignoreZeroPriceLines": {
+          "type": "boolean",
+          "default": false,
+          "description": "Leave out zero-priced cart lines (auto-added free samples or gifts)."
+        }
+      }
+    },
+    "parallel": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Splitting one run across CI jobs.",
+      "properties": {
+        "jobs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "default": 1,
+          "description": "How many CI jobs share the scenarios (run --shard i/N). Each job still runs one browser; each also unlocks the store, so the load on the store grows with the number of jobs."
+        }
+      }
+    },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Waits and pauses, in seconds.",
+      "properties": {
+        "loadWaitSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120,
+          "default": 20,
+          "description": "After DOMContentLoaded, how long a page open waits for the full load event."
+        },
+        "pauseBetweenScenariosSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120,
+          "default": 10,
+          "description": "Pause before each test's first page open; multiplied by unsignedPauseFactor on an unsigned run."
+        },
+        "pauseBetweenPagesSeconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120,
+          "default": 2,
+          "description": "Pause before every further page open in the same test; multiplied by unsignedPauseFactor on an unsigned run."
+        },
+        "blockedBackoffSeconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120,
+          "default": 60,
+          "description": "Wait after the store refused a scenario, before the next page open (Retry-After wins, capped at 120)."
+        },
+        "visibleTimeoutSeconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120,
+          "default": 10,
+          "description": "How long a visibility step waits for its element or text."
+        },
+        "unsignedPauseFactor": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 2,
+          "description": "On a run without a crawler signature (none configured, switched off, or not set on this machine), both pauses are multiplied by this, also when set explicitly."
+        }
+      }
+    }
+  }
+}

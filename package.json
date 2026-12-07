@@ -1,0 +1,40 @@
+{
+  "name": "storefront-checks",
+  "version": "0.1.0",
+  "description": "Gherkin and accessibility checks for a password-protected Shopify storefront, pinned to one theme.",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/domaine-oleksandr-kever/storefront-checks.git"
+  },
+  "homepage": "https://github.com/domaine-oleksandr-kever/storefront-checks#readme",
+  "bugs": {
+    "url": "https://github.com/domaine-oleksandr-kever/storefront-checks/issues"
+  },
+  "bin": {
+    "storefront-checks": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "skill",
+    "storefront-checks.schema.json"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.js",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
+    "playwright-bdd": "9.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "5.9.3"
+  }
+}
