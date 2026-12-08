@@ -211,8 +211,9 @@ test("git guard: does nothing outside a git work tree", () => {
 });
 
 /** A password-protected storefront on 127.0.0.1: `/` redirects to `/password` until the right password is posted. */
-function lockedStore(password) {
+function lockedStore(password, form = '<form method="post" action="/password"><label for="p">Password</label><input type="text" id="p" name="password"></form>') {
   const posted = [];
+  const fields = [];
   const s = require("node:http").createServer((req, res) => {
     const u = req.url.split("?")[0];
     const unlocked = (req.headers.cookie ?? "").includes("unlocked=1");
@@ -220,18 +221,20 @@ function lockedStore(password) {
       let body = "";
       req.on("data", (d) => (body += d));
       req.on("end", () => {
-        const ok = new URLSearchParams(body).get("password") === password;
+        const params = new URLSearchParams(body);
+        const ok = [...params.values()].includes(password);
+        fields.push(...params.keys());
         posted.push(ok);
         res.writeHead(302, { location: ok ? "/" : "/password", ...(ok ? { "set-cookie": "unlocked=1; Path=/" } : {}) }).end();
       });
       return;
     }
     if (u === "/cart.js") return res.writeHead(200, { "content-type": "application/json" }).end('{"item_count":0,"items":[]}');
-    if (u === "/password") return res.writeHead(200, { "content-type": "text/html" }).end('<!doctype html><html lang="en"><head><title>Locked</title></head><body><main><form method="post" action="/password"><label for="p">Password</label><input type="text" id="p" name="password"></form></main></body></html>');
+    if (u === "/password") return res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html lang="en"><head><title>Locked</title></head><body><main>${form}</main></body></html>`);
     if (!unlocked) return res.writeHead(302, { location: "/password" }).end();
     res.writeHead(200, { "content-type": "text/html" }).end('<!doctype html><html lang="en"><head><title>Fake</title></head><body><main><h1>Home</h1><p>Welcome</p></main><script>window.Shopify = { theme: { id: 1 } }</script></body></html>');
   });
-  return new Promise((ok) => s.listen(0, "127.0.0.1", () => ok({ s, posted, origin: `http://127.0.0.1:${s.address().port}` })));
+  return new Promise((ok) => s.listen(0, "127.0.0.1", () => ok({ s, posted, fields, origin: `http://127.0.0.1:${s.address().port}` })));
 }
 
 function filesUnder(dir) {
@@ -239,22 +242,27 @@ function filesUnder(dir) {
   return existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath ?? e.path, e.name)) : [];
 }
 
+async function runAgainst(shop, secret) {
+  const root = project({ store: shop.origin, themeId: "1", timing: { loadWaitSeconds: 1, pauseBetweenScenariosSeconds: 0, pauseBetweenPagesSeconds: 1 } });
+  require("node:fs").mkdirSync(join(root, "checks/features"), { recursive: true });
+  writeFileSync(join(root, "checks/elements.json"), JSON.stringify({ pages: { home: "/" }, elements: {} }));
+  writeFileSync(join(root, "checks/features/home.feature"), 'Feature: home\n\n  Scenario: home\n    Given I open page "home"\n    Then I see the text "Welcome"\n');
+  writeFileSync(join(root, PASSWORD_FILE), `${storeVariable(shop.origin)}="${secret}"\n`);
+  const out = await new Promise((ok) => {
+    const child = require("node:child_process").spawn(process.execPath, [cli, "run"], { cwd: root, env: cleanEnv() });
+    let text = "";
+    child.stdout.on("data", (d) => (text += d));
+    child.stderr.on("data", (d) => (text += d));
+    child.on("close", (status) => ok({ status, text }));
+  });
+  return { root, ...out };
+}
+
 test("run: a password only in the file unlocks the store and appears in no output or file", { timeout: 180_000 }, async () => {
   const secret = "file-only-s3cret";
   const shop = await lockedStore(secret);
   try {
-    const root = project({ store: shop.origin, themeId: "1", timing: { loadWaitSeconds: 1, pauseBetweenScenariosSeconds: 0, pauseBetweenPagesSeconds: 1 } });
-    require("node:fs").mkdirSync(join(root, "checks/features"), { recursive: true });
-    writeFileSync(join(root, "checks/elements.json"), JSON.stringify({ pages: { home: "/" }, elements: {} }));
-    writeFileSync(join(root, "checks/features/home.feature"), 'Feature: home\n\n  Scenario: home\n    Given I open page "home"\n    Then I see the text "Welcome"\n');
-    writeFileSync(join(root, PASSWORD_FILE), `${storeVariable(shop.origin)}="${secret}"\n`);
-    const out = await new Promise((ok) => {
-      const child = require("node:child_process").spawn(process.execPath, [cli, "run"], { cwd: root, env: cleanEnv() });
-      let text = "";
-      child.stdout.on("data", (d) => (text += d));
-      child.stderr.on("data", (d) => (text += d));
-      child.on("close", (status) => ok({ status, text }));
-    });
+    const { root, ...out } = await runAgainst(shop, secret);
     assert.equal(out.status, 0, out.text.slice(-3000));
     assert.deepEqual(shop.posted, [true]);
     const results = JSON.parse(readFileSync(join(root, ".storefront-checks/results.json"), "utf8"));
@@ -263,6 +271,36 @@ test("run: a password only in the file unlocks the store and appears in no outpu
     const files = filesUnder(join(root, ".storefront-checks"));
     assert.ok(files.some((f) => f.endsWith("results.json")) && files.some((f) => f.endsWith("summary.md")));
     for (const f of files) assert.ok(!readFileSync(f).toString("latin1").includes(secret), `${f} holds the password`);
+  } finally {
+    shop.s.close();
+  }
+});
+
+for (const [name, form] of [
+  ["run: unlocks a store whose password field is type=password", '<form method="post" action="/password"><label for="p">Password</label><input type="password" id="p" name="password"></form>'],
+  ["run: unlocks a store whose password field has no label", '<form method="post" action="/password"><input type="password" name="password"></form>'],
+]) {
+  test(name, { timeout: 180_000 }, async () => {
+    const secret = "file-only-s3cret";
+    const shop = await lockedStore(secret, form);
+    try {
+      const out = await runAgainst(shop, secret);
+      assert.equal(out.status, 0, out.text.slice(-3000));
+      assert.deepEqual(shop.posted, [true]);
+    } finally {
+      shop.s.close();
+    }
+  });
+}
+
+test("run: leaves the email signup field alone", { timeout: 180_000 }, async () => {
+  const secret = "file-only-s3cret";
+  const shop = await lockedStore(secret, '<form method="post" action="/contact"><input type="email" name="contact[email]" placeholder="Email"></form><form method="post" action="/password"><input type="text" name="pw"></form>');
+  try {
+    const out = await runAgainst(shop, secret);
+    assert.equal(out.status, 0, out.text.slice(-3000));
+    assert.deepEqual(shop.posted, [true]);
+    assert.ok(!shop.fields.includes("contact[email]"), shop.fields.join());
   } finally {
     shop.s.close();
   }
