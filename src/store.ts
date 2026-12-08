@@ -116,6 +116,34 @@ export async function unlock(page: Page, path = "/"): Promise<boolean> {
 }
 
 /**
+ * Every way a theme is known to mark the storefront password field. Shopify's own templates render
+ * it as type="password" or, in older themes, type="text"; custom themes name it by name, id,
+ * autocomplete, placeholder or aria-label instead of a visible label.
+ */
+export const PASSWORD_FIELD_SELECTORS = [
+  'input[type="password" i]',
+  'input[name*="password" i]',
+  'input[id*="password" i]',
+  'input[autocomplete="current-password" i]',
+  'input[placeholder*="password" i]',
+  'input[aria-label*="password" i]',
+  // Last resort: the one text-like field inside the form that posts to /password. The "notify me"
+  // signup form on the same page posts elsewhere, and email fields are excluded in case it does not.
+  'form[action*="/password" i] input:not([type="hidden" i]):not([type="submit" i]):not([type="button" i]):not([type="email" i]):not([type="checkbox" i]):not([type="radio" i])',
+];
+
+/** The visible storefront password input, however the theme marks it. */
+export function passwordField(page: Page) {
+  const bySelector = page.locator(PASSWORD_FIELD_SELECTORS.join(", "));
+  return page
+    .getByRole("textbox", { name: /password/i })
+    .or(page.getByLabel(/password/i))
+    .or(bySelector)
+    .locator("visible=true")
+    .first();
+}
+
+/**
  * Opens `path` pinned to `themeId` (null: unpinned), typing the password if the storefront asks
  * for it, without checking which theme is served. Never lets an error that could quote the
  * password escape.
@@ -128,8 +156,8 @@ export async function openUnlocked(page: Page, path = "/", themeId: string | nul
   const typed = onPasswordPage();
   if (typed) {
     try {
-      // Shopify renders the password field as type="text", so find it by role, not by type.
-      const field = page.getByRole("textbox", { name: /password/i }).first();
+      // Themes mark the field as type="password" or type="text", labelled or not; see passwordField.
+      const field = passwordField(page);
       await field.fill(password);
       await Promise.all([page.waitForURL((u) => u.pathname !== "/password", { timeout: 15_000, waitUntil: "domcontentloaded" }), field.press("Enter")]);
     } catch {
